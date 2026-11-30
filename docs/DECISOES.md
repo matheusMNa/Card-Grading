@@ -225,7 +225,7 @@ O ajuste de $\tau$ é feito por L-BFGS-B, com intervalo por bootstrap (reamostra
 - Consequência para a Rede 2: as frentes completas mostram o rótulo do slab com a nota legível; a retificação pelos cantos exclui o rótulo, e é preciso verificar isso nas figuras do recorte antes de treinar.
 
 
-### D22. Rede 2 na Fanatics: trios `weekly`, 10 px/mm, teste de atalho em `fixed`  (30/11)  status: vigente (código escrito e testado só com dados sintéticos; **ainda não rodado em dados reais**)
+### D22. Rede 2 na Fanatics: trios `weekly`, 10 px/mm, teste de atalho em `fixed`  (30/11)  status: vigente (rodada em 30/11, job 27135, RTX 4090; resultados e leitura no fim desta seção; hiperparâmetros não ajustados)
 - Decisão do usuário em 30/11: usar os **254 trios inteiramente `weekly`** (762 lotes, 3 por carta, medidos e com os três lotes `weekly`), guardar os lotes `fixed` (125 medidos: 59 de nota 10, 36 de nota 9 e 30 de nota 8) como **teste de atalho**, e retificar a **10 px/mm**. `buy-now` e `premier` ficam de fora. `[E]` para as contagens (D19, D20).
 - Motivo da resolução (hipótese `[P]`, não testada): com os 5,1 px/mm do `preparar.py` do V3, uma diferença de 0,01 em $\rho$ (cerca de 0,13 mm entre bordas opostas, com $s \approx 6{,}5$ mm) equivale a cerca de 0,7 px; a 10 px/mm, a cerca de 1,3 px.
 - Entrada: carta retificada pelos 4 cantos da medição (`cantos` de `medidas_fanatics.csv`, mesma homografia de `medir_borda.retificar_com_margem`), margem de 1,5 mm fora da carta, 660 x 910 px. O rótulo do slab fica fora do recorte pela geometria (verificado em 1 imagem de teste; **conferir em `qa_recorte/` nos dados reais**). Os cantos de cada lote não foram conferidos um a um; se algum estiver errado o recorte sai errado. `[pendente]`
@@ -239,10 +239,39 @@ O ajuste de $\tau$ é feito por L-BFGS-B, com intervalo por bootstrap (reamostra
 - Tempo esperado (estimativa de contas, **não medida**): ResNet-18 a 660 x 910 px custa cerca de 12 vezes o de 224 x 224, ou seja cerca de 130 GFLOP por imagem em treino; com cerca de 610 imagens por fold, isso dá cerca de 80 TFLOP por época. Numa RTX 4090 com bf16 supus 3 a 5 s por época, cerca de 75 s por (variante, semente, fold) e **cerca de 40 min no total** (2 variantes x 3 sementes x 5 folds = 30 execuções), mais cerca de 3 min de preparo e 2 min de bootstrap. Se a GPU for uma 3060, cerca de 3 vezes mais (cerca de 2 h); numa T4 não há bf16 nativo e o treino corre em fp32, provavelmente acima do limite de 3 h. Por isso `rede2_fanatics.sbatch` pede `--gres=gpu:4090:1`. `[H]`
 - Avisos por e-mail: os dois `.sbatch` têm `#SBATCH --mail-type=END,FAIL,TIME_LIMIT`; o endereço é passado na linha de comando com `--mail-user`, e **não** fica no arquivo, que vai para o repositório público. Não verificado se o cluster envia e-mail (teste com um job de 5 s).
 - Teste feito: 23 lotes sintéticos (as 4 imagens de falha, com cantos aproximados à mão, repetidas), `preparar_fanatics.py` e `rede2_fanatics.py` em CPU com 1 época sem pré-treino e imagens reduzidas a 1/4: roda de ponta a ponta e produz os JSON e CSV; os AUC desse teste não significam nada. Um erro de `dtype` do `numpy` com `pandas` 3 (pickle de objetos) apareceu e foi corrigido.
+- **QA do recorte (12 imagens de `qa_recorte/`, 5 de nota 10, 5 de nota 9 e 2 de nota 8, metade de cada coleta; não verifiquei como foram escolhidas).** As 12 cartas aparecem inteiras, sem o rótulo do slab e sem texto do slab dentro do recorte. Nas miniaturas vê-se, na margem de 1,5 mm, uma faixa escura (moldura do slab) nas laterais e embaixo em várias imagens. Os cantos de cada lote continuam sem conferência individual, e 12 de 887 imagens não excluem recortes errados nas demais. Risco `[H]`, não testado: a moldura na margem poderia servir de atalho se sua aparência variar com a geração do slab ou com a nota.
+- **Resultados do job 27135** (`rede2_fanatics_resultados.json`; AUC com IC de 95% por bootstrap sobre cartas, 2000 repetições; 254 cartas, 762 lotes; `[E]`, recalculei os valores pontuais a partir de `rede2_fanatics_predicoes.csv` e batem):
+
+| Modelo | 10 contra {9, 8} | 10 x 9 | 10 x 8 | 9 x 8 | `top1_trio` (acaso 0,333) |
+|---|---|---|---|---|---|
+| B0 ($-\rho_F$) | 0,623 [0,580; 0,665] | 0,616 [0,566; 0,664] | 0,630 [0,578; 0,682] | 0,522 [0,471; 0,573] | 0,453 [0,390; 0,512] |
+| B1 (logística) | 0,610 [0,568; 0,651] | 0,615 [0,566; 0,662] | 0,605 [0,552; 0,653] | 0,501 [0,448; 0,554] | 0,461 [0,398; 0,520] |
+| B2 (ResNet-18) | 0,724 [0,687; 0,760] | 0,676 [0,633; 0,722] | 0,772 [0,730; 0,812] | 0,625 [0,575; 0,672] | 0,579 [0,520; 0,638] |
+| B2c (+ coordenadas) | 0,726 [0,689; 0,761] | 0,674 [0,629; 0,720] | 0,778 [0,735; 0,816] | 0,623 [0,575; 0,670] | 0,614 [0,555; 0,677] |
+
+  AUC de 10 contra {9, 8} por subconjunto:
+
+| Modelo | todos (762) | plausíveis (699) | `fixed` (125) |
+|---|---|---|---|
+| B0 | 0,623 [0,580; 0,665] | 0,593 [0,554; 0,634] | 0,612 [0,518; 0,707] |
+| B1 | 0,610 [0,568; 0,651] | 0,580 [0,539; 0,619] | 0,570 [0,475; 0,664] |
+| B2 | 0,724 [0,687; 0,760] | 0,711 [0,671; 0,748] | 0,697 [0,607; 0,779] |
+| B2c | 0,726 [0,689; 0,761] | 0,712 [0,671; 0,748] | 0,691 [0,602; 0,774] |
+
+- **Diferenças pareadas** (bootstrap por carta, 1000 repetições, feito no sandbox a partir das predições; **o código não está no repositório** `[pendente]`): B2 menos B0 = +0,102 [0,051; 0,146]; B2 menos B1 = +0,114 [0,064; 0,164]; B2c menos B2 = +0,002 [−0,010; +0,013] (10 contra {9, 8}). A diferença de `top1_trio` entre B2c e B2 (0,035) não foi testada em pareado.
+- **Leitura, só o que os números sustentam:**
+  - Todos os modelos ficam acima do acaso em 10 contra {9, 8} (IC sem 0,5), mas com AUC modestos: a geometria sozinha (B0, B1) dá cerca de 0,61 a 0,62, e a CNN cerca de 0,72. B1 não supera B0.
+  - B2 supera B0 e B1 (IC pareado exclui 0). B2c não se distingue de B2 em AUC; a hipótese `[H]` das coordenadas (acima) não ganha apoio.
+  - O B0 não separa 9 de 8 (0,522, IC contém 0,5), e separa 10 dos outros dois em grau parecido (0,616 e 0,630). Em subconjunto plausível o B0 cai de 0,623 para 0,593 (diferença de ponto, sem teste, subconjuntos não independentes); `[P]` parte do AUC de $\rho_F$ nos "todos" vinha do defeito da borda, que é mais frequente na nota 8 (D21).
+  - Teste de atalho: o AUC de B2 em `fixed` (0,697) é próximo do de `weekly` (0,724) e o IC de `fixed` contém esse valor; para B0 também (0,612 contra 0,623). **Sem evidência** de dependência do tipo de URL, mas não é prova: n = 125 lotes de 114 cartas (103 com 1 lote, 11 com 2), nenhuma carta em comum com o treino, e as predições de `fixed` são médias de 15 modelos (3 sementes x 5 folds), enquanto as de treino são médias de 3 sementes fora da dobra.
+  - A CNN ordena 9 acima de 8 (AUC 0,625, IC sem 0,5), embora o alvo de treino seja só "10 contra o resto"; a média do escore sobe com a nota (8: 0,24; 9: 0,35; 10: 0,55). Como o B0 não faz isso, `[H]` a rede usa sinal de condição geral (quinas, branqueamento, superfície) além da centralização. **Não se pode dizer que a CNN aprendeu centralização**, e a nota do slab depende de outros defeitos (limitação 9). Teste que distingue: treinar com a carta mascarada (só o anel de borda contra só o interior). `[pendente]`
+  - Ajuste: a perda de treino cai de 0,95 a 0,99 (época 0) para 0,09 a 0,13 (época 19) nas 30 execuções, enquanto o AUC fora da dobra é 0,72: a rede memoriza o treino. Sem conjunto de validação nem ajuste de hiperparâmetros, não sei se o número é subestimado ou não; um ajuste (épocas, taxa, regularização) pode mudá-lo. `[E]` quanto à perda; o resto `[H]`.
+  - Comparação com o V3 (D05: B2 0,850 em 10 contra 9; V7 só com a fonte 1,000): aqui B2 dá 0,676 em 10 contra 9. `[P]` o V3 se beneficiava de atalhos de fonte; não é comparação direta (dados, resolução e desenho diferentes).
+- **Tempo real:** o log mostra 29 a 37 s por (variante, semente, fold), ou seja 30 execuções em cerca de 15 min de treino, contra a estimativa de 40 min deste diário (cerca de 1,5 s por época, não 3 a 5 s). `[E]`
 
 
 ### D23. Organização da pasta de dados do cluster e dos commits  (30/11)  status: vigente (comandos entregues; execução a confirmar)
-- Estado visto na árvore de `~/pokemon` (enviada pelo usuário): o treino do job 27135 deixou `rede2_fanatics_resultados.json`, `rede2_fanatics_predicoes.csv` e `rede2_fanatics_27135.log`. **Existem, mas o conteúdo ainda não foi lido por mim nem registrado aqui.** `qa_recorte.tgz` também existe e eu ainda não vi as figuras do recorte (D22 exigia vê-las antes de ler os resultados). `[E]` quanto à existência dos arquivos.
+- Estado visto na árvore de `~/pokemon` (enviada pelo usuário): o treino do job 27135 deixou `rede2_fanatics_resultados.json`, `rede2_fanatics_predicoes.csv` e `rede2_fanatics_27135.log`. Depois, o recorte (12 imagens) foi visto e os resultados foram lidos e registrados em D22. `[E]`
 - Decisão: a raiz de `~/pokemon` mantém o que os scripts leem por **caminho relativo**: `coleta_local/`, `coleta_cluster/` (os caminhos das imagens em `registros.jsonl` e em `medidas_fanatics.csv` são relativos a esta pasta, D18), `medidas_fanatics.csv`, `qa_fanatics/`, `dados_fanatics/` (entrada de `rede2_fanatics.sbatch`), `selecionadas_parte2de2.txt` (lido por `coleta.sbatch`), `dados/`, `data/`, `resultados_roboflow/` (V3 e Rede 1: `rodar_tudo.sbatch` e `rede1_cantos.py` usam `dados/cantos.npz`), `CLAUDE.md`, `card-grading/` e `antigo/`. Passam para subpastas: logs e `resumo_cluster.txt` em `logs/`; pacotes de transferência e as pastas `entrega_*` em `entregas/`; medições auxiliares (jobs 27128, 27131, 27132 e `estatistica_imagens.csv`) em `medicoes_auxiliares/`; saídas da Rede 2 da Fanatics em `resultados_rede2_fanatics/`. Só `mv -n`, nada é apagado.
 - Commits (manuais, pelo usuário), em quatro grupos: `coleta/` (`resumo_coleta.py`, `coleta.sbatch` com o `REPO` corrigido), `medida/` (`medir_coleta.py` `20499f45f2de`, `medir_coleta.sbatch`, e `medir_borda.py` `3f78402aec63` se diferir do remoto), `redes/` (os quatro arquivos `*_fanatics*`), `docs/` (este diário e `GUIA_RELATORIO.md`). **Não** commitar as cópias com o modo `salto` (D21): o código da tentativa rejeitada fica só no cluster, em `antigo/pre_pull_30nov/`, e a descrição está em D21.
 - Depois do push, o clone do cluster precisa voltar a coincidir com o remoto (`git pull --ff-only`): salvar as cópias locais divergentes em `~/pokemon/antigo/pre_pull_30nov/`, descartar as modificações e remover do clone os arquivos não rastreados que colidem, conferindo os md5 da tabela da seção 4 no fim.
@@ -312,7 +341,7 @@ python ~/projects/card-grading/conferencia/incorporar_conferencia.py \
 
 1. **Mudança de domínio:** scans de slab contra fotos de celular (D02). Magnitude não medida. `[H]`
 2. **Sem verdade de referência** para as nossas cartas (1.4).
-3. **Atalhos possíveis na Rede 2:** fonte da imagem, rótulo do slab, idioma, identidade da carta. Mitigados por D07 e pelo baseline V7, ainda não validados na Fanatics.
+3. **Atalhos possíveis na Rede 2:** fonte da imagem, rótulo do slab, idioma, identidade da carta. Mitigados por D07 e pelo baseline V7. Na Fanatics, o teste em `fixed` não mostrou dependência do tipo de URL, mas com n = 125 (D22); a moldura do slab na margem do recorte não foi testada como atalho.
 4. **Borda interna** ainda é a principal fonte de erro da medida (D10).
 5. **Seleção por qualidade** pode enviesar contra cartas descentradas (D13).
 6. **Tamanho amostral:** a conferência humana tem 143 cartas; IC de AUC e $\tau$ são largos (D12).
@@ -341,8 +370,11 @@ Não se pode afirmar, até haver evidência nova: que a v2 reduziu os erros da v
 - [x] Contagem por tipo de URL e nota feita (D20): `fixed` está concentrado na nota 10 (68 contra 38 e 33). Falta checar estatística de imagem (largura, altura, tamanho do arquivo, brilho) por tipo e por nota, e decidir o subconjunto de treino (D20).
 - [x] Medição de todos os lotes feita em 30/11 (D19): 1309 de 1446 medidos, 90,5%.
 - [x] Modo `salto` validado no cluster e **rejeitado** (D21). Falta uma correção que funcione para a borda interna superior (candidato em D21); até lá, marcar os lotes com borda fora de [2,3; 4,7] mm e fazer análise de sensibilidade antes de recalcular AUC, diferenças intra-carta e $\tau$.
-- [ ] Rodar `preparar_fanatics.sbatch` e `rede2_fanatics.sbatch` no cluster (D22); conferir `qa_recorte/` (rótulo fora, carta inteira, cantos plausíveis) antes de ler os resultados.
-- [ ] Ler `rede2_fanatics_resultados.json`: B2 e B2c contra B0 e B1, e o teste de atalho em `fixed`; registrar em D22 só o que os números mostram.
+- [x] `preparar_fanatics.sbatch` e `rede2_fanatics.sbatch` rodados (job 27135); `qa_recorte/` visto (12 imagens, D22).
+- [x] `rede2_fanatics_resultados.json` lido e registrado em D22 (B2 cerca de 0,72, B0 e B1 cerca de 0,61 a 0,62, `fixed` sem queda).
+- [ ] Ablação por máscara (só anel de borda contra só interior) para saber se a CNN usa centralização (D22). Cerca de 8 min por variante, pela medida do log.
+- [ ] Ajuste de hiperparâmetros da Rede 2 com validação interna (épocas, taxa, regularização); hoje há sobreajuste claro (D22).
+- [ ] Guardar no repositório o código da análise pareada (B2 contra B0, B1) e de recálculo dos AUC a partir das predições.
 - [ ] Investigar por que o detector de cantos falha nos 137 lotes (duas imagens olhadas são cartas normais).
 - [x] Figuras de QA: vistas 7 de nota 10 e 2 falhas (D21). Falta: ver as figuras de controle de qualidade restantes: (i) uma amostra dos 137 lotes com falha de `cantos`, (ii) os 60 lotes de nota 10 com $\rho_F > 0{,}55$, (iii) uma amostra aleatória. Sem isso, as hipóteses de D19 sobre o limite de 0,55 ficam abertas.
 - [ ] Bootstrap por carta para os AUC de $\rho_F$ e para as diferenças intra-carta de D19; guardar o código de análise no repositório.
