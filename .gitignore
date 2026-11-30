@@ -1,0 +1,38 @@
+# --- dados: nunca no repositorio (tamanho e direitos das imagens) ---
+dados/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.zip
+*.npz
+*.pt
+*.pth
+*.gz
+
+# saidas da coleta e das medidas (regeneraveis; ficam em pastas de dados fora do repo)
+coleta_*/
+piloto*/
+teste/
+urls*.txt
+selecionadas*.txt
+registros.jsonl
+qa/
+qa_*/
+folhas_*/
+*.log
+
+# planilhas e PDFs gerados (os conferidos por pessoas entram so se decidido, ver README)
+*.pdf
+*.xlsx
+
+# segredos
+.env
+*.token
+PSA_TOKEN*
+
+# python / jupyter / sistema
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store

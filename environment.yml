@@ -1,0 +1,23 @@
+name: pokemon_tcg
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  # coleta (coleta_leiloes.py)
+  - requests
+  - beautifulsoup4
+  # analise das imagens e da planilha
+  - numpy
+  - pandas
+  - openpyxl            # ler o .xlsx da coleta manual
+  - matplotlib
+  - scikit-learn
+  - scipy               # incorporar_conferencia.py (ajuste de tau)
+  - pillow              # folhas_conferencia.py (PDF)
+  # Jupyter
+  - jupyterlab
+  - ipykernel
+  - pip
+  - pip:
+      - curl_cffi
+      - opencv-python-headless
