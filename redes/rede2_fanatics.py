@@ -54,6 +54,12 @@ ap.add_argument("--pular-cnn", action="store_true")
 ap.add_argument("--reduzir", type=float, default=1.0, help="fator de reducao das imagens (so para testar o codigo)")
 ap.add_argument("--boot", type=int, default=2000)
 ap.add_argument("--prefixo", default="rede2_fanatics")
+ap.add_argument("--mascara", default="nenhuma", choices=["nenhuma", "margem", "anel", "interior"],
+                help="ablacao (D24): margem = so a carta (tira a moldura do slab); anel = so a faixa de --anel-mm da borda "
+                     "para dentro; interior = so o que fica dentro dessa faixa. Fora da regiao mantida o pixel vale 0 "
+                     "(a media da imagem) e a padronizacao por imagem usa so os pixels mantidos.")
+ap.add_argument("--anel-mm", type=float, default=8.0)
+ap.add_argument("--wd", type=float, default=1e-4, help="decaimento de pesos do AdamW")
 a = ap.parse_args()
 dev = "cuda" if torch.cuda.is_available() else "cpu"
 AMP = dev == "cuda" and torch.cuda.is_bf16_supported()      # T4 (Turing) nao tem bf16 nativo
@@ -154,6 +160,29 @@ YY = torch.linspace(-1, 1, H, device=dev).view(1, 1, H, 1).expand(1, 1, H, W)
 XX = torch.linspace(-1, 1, W, device=dev).view(1, 1, 1, W).expand(1, 1, H, W)
 
 
+def construir_mascara(modo, H, W, anel_mm, margem_mm=1.5, alt_mm=88.0):
+    """Mascara 0/1 (1, 1, H, W). A imagem tem a carta (63 x 88 mm) mais margem_mm de cada lado, entao px/mm = H / (88 + 2 margem)."""
+    if modo == "nenhuma":
+        return None
+    ppm = H / (alt_mm + 2 * margem_mm)
+    m = int(round(margem_mm * ppm))
+    r = int(round(anel_mm * ppm))
+    k = torch.zeros(H, W)
+    if modo == "margem":
+        k[m:H - m, m:W - m] = 1
+    elif modo == "anel":
+        k[m:H - m, m:W - m] = 1
+        k[m + r:H - m - r, m + r:W - m - r] = 0
+    elif modo == "interior":
+        k[m + r:H - m - r, m + r:W - m - r] = 1
+    return k.view(1, 1, H, W).to(dev)
+
+
+KEEP = construir_mascara(a.mascara, H, W, a.anel_mm)
+if KEEP is not None:
+    print(f"mascara {a.mascara}: mantem {100 * KEEP.mean().item():.1f}% dos pixels", flush=True)
+
+
 def batch(ids, aug, rng, coord):
     xb = Xg[torch.as_tensor(ids, device=dev)].permute(0, 3, 1, 2).flip(1).float() / 255   # BGR -> RGB
     if aug:
@@ -166,8 +195,15 @@ def batch(ids, aug, rng, coord):
         if aug:
             xb = xb * float(rng.uniform(0.85, 1.15)) + float(rng.uniform(-0.06, 0.06))
         xb = (xb - MEAN) / STD
-    else:
+        if KEEP is not None:
+            xb = xb * KEEP
+    elif KEEP is None:
         xb = (xb - xb.mean((2, 3), keepdim=True)) / (xb.std((2, 3), keepdim=True) + 1e-3)
+    else:                                    # estatisticas so nos pixels mantidos, para a regiao mascarada nao vazar brilho
+        n = KEEP.sum()
+        mu = (xb * KEEP).sum((2, 3), keepdim=True) / n
+        sd = ((((xb - mu) * KEEP) ** 2).sum((2, 3), keepdim=True) / n).sqrt()
+        xb = (xb - mu) / (sd + 1e-3) * KEEP
     if coord:
         xb = torch.cat([xb, YY.expand(len(ids), -1, -1, -1), XX.expand(len(ids), -1, -1, -1)], 1)
     return xb.contiguous(memory_format=torch.channels_last)
@@ -204,7 +240,7 @@ def rodar(var):
             rng = np.random.default_rng(100 * s + f)
             tr, te = ITR[fold[ITR] != f], ITR[fold[ITR] == f]
             m = modelo(coord)
-            opt = torch.optim.AdamW(m.parameters(), lr=a.lr, weight_decay=1e-4)
+            opt = torch.optim.AdamW(m.parameters(), lr=a.lr, weight_decay=a.wd)
             sch = torch.optim.lr_scheduler.CosineAnnealingLR(opt, a.epocas)
             pos = y[tr].mean()
             pw = torch.tensor([(1 - pos) / pos], device=dev, dtype=torch.float32)
