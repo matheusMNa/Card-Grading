@@ -12,7 +12,7 @@
 eval "$(conda shell.bash hook)"          # conda activate dentro de job nao interativo
 conda activate ilumpy
 cd "$SLURM_SUBMIT_DIR"
-REPO=${REPO:-$HOME/card-grading}        # clone do repositorio no cluster
+REPO=${REPO:-$HOME/pokemon/card-grading}        # clone do repositorio no cluster
 hostname
 python3 -u "$REPO/coleta/coleta_leiloes.py" --urls selecionadas_parte2de2.txt ${CONTATO:+--contato "$CONTATO"} \
     --notas 10,9,8 --max 800 --cota 300 --atraso 2 4 --atraso-img 0.5 1 --prefixo cl \

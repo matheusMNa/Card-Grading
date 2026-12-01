@@ -57,6 +57,33 @@ def init(qa):
     cv2.setNumThreads(1)
 
 
+
+def ler_lotes(pastas):
+    """Lotes aceitos de todas as pastas, sem duplicatas.
+
+    Jobs que escrevem na mesma pasta ao mesmo tempo podem repetir um registro (mesma URL, mesmo id de lote).
+    Repeticoes identicas contam uma vez. Se o mesmo id de lote aparecer com URLs diferentes, a imagem em disco
+    pode ser de qualquer uma delas, entao o lote inteiro e excluido.
+    Devolve (lotes, n_registros_duplicados_removidos, ids_em_conflito)."""
+    todos = []
+    for p in pastas:
+        for l in open(f"{p}/registros.jsonl"):
+            r = json.loads(l)
+            if r.get("aceito"):
+                todos.append(r)
+    por_lote = {}
+    for r in todos:
+        por_lote.setdefault(r["lote"], []).append(r)
+    recs, conflito, n_dup = [], [], 0
+    for lote, rs in por_lote.items():
+        if len({x["url"] for x in rs}) > 1:
+            conflito.append(lote)
+        else:
+            recs.append(rs[0])
+            n_dup += len(rs) - 1
+    return recs, n_dup, sorted(conflito)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("pastas", nargs="+", help="pastas de saida do coleta_leiloes.py")
@@ -66,13 +93,9 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.qa:
         os.makedirs(a.qa, exist_ok=True)
-    recs = []
-    for p in a.pastas:
-        for l in open(f"{p}/registros.jsonl"):
-            r = json.loads(l)
-            if r.get("aceito"):
-                recs.append(r)
-    print(f"{len(recs)} lotes aceitos em {len(a.pastas)} pasta(s); {a.proc} processos", flush=True)
+    recs, n_dup, conflito = ler_lotes(a.pastas)
+    print(f"{len(recs)} lotes aceitos em {len(a.pastas)} pasta(s); {n_dup} registros duplicados removidos; "
+          f"{len(conflito)} lotes com URLs diferentes sob o mesmo id excluidos {conflito[:10]}; {a.proc} processos", flush=True)
     with Pool(a.proc, initializer=init, initargs=(a.qa,)) as pool:
         res = []
         for i, r in enumerate(pool.imap_unordered(medir, recs, chunksize=4), 1):
