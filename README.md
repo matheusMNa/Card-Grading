@@ -152,10 +152,6 @@ Aluno de Ciência e Tecnologia na Ilum Escola de Ciência
 
 - Idealizou o projeto e levantou os panoramas técnicos. Montou o conjunto de dados do Roboflow, de onde vêm as imagens de treino da Rede 1, e revisou manualmente os dados gerados pelas _pipelines_.
 
----
-
-# 🙏 Agradecimentos 🙏
-
 Agradecimento ao professor da matéria de Processamento de Linguagem Natural e de Imagens:
 
 📍Professor James Moraes de Almeida
