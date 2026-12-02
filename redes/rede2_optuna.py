@@ -4,12 +4,14 @@ modelo final (o AUC por validacao cruzada depois do ajuste e otimista, pois os f
 
 Varios workers (um por GPU) compartilham o estudo por um arquivo de journal do Optuna:
   python3 rede2_optuna.py dados_fanatics/cartas.npz dados_fanatics/manifesto.csv --estudo optuna/rede2.journal --timeout 2700
-Espaco: lr (log 3e-5 a 5e-4), wd (log 1e-5 a 1e-1), epocas (6 a 30), congelar (0 a 3 blocos iniciais da ResNet-18).
+Espaco: lr (log 3e-5 a 5e-4), wd (log 1e-5 a 1e-1), epocas (6 a --epocas-max, padrao 30), congelar (0 a 3 blocos iniciais da ResNet-18).
 Poda: MedianPruner depois de 2 folds. Cada worker para quando passa de --timeout segundos (termina a tentativa em curso).
 Saidas (cada worker, ao fim): optuna_tentativas.csv e optuna_melhores.json.
 """
 import argparse
 import json
+import os
+import shutil
 import time
 
 import numpy as np
@@ -28,9 +30,11 @@ ap.add_argument("--anel-mm", type=float, default=8.0)
 ap.add_argument("--timeout", type=float, default=2700, help="segundos; o worker nao inicia tentativa depois disso")
 ap.add_argument("--n-tentativas", type=int, default=1000)
 ap.add_argument("--semente", type=int, default=0)
+ap.add_argument("--epocas-max", type=int, default=30, help="limite superior de epocas no espaco de busca (D25: 30)")
 ap.add_argument("--reduzir", type=float, default=1.0, help="so para testar o codigo")
 ap.add_argument("--sem-pretreino", action="store_true")
 ap.add_argument("--saida", default=".")
+ap.add_argument("--copiar-para", default=None, help="pasta (ex.: Google Drive) para onde o journal e copiado a cada tentativa")
 a = ap.parse_args()
 
 D = rc.Dados(a.cartas, a.manifesto, a.mascara, a.anel_mm, a.reduzir)
@@ -42,7 +46,7 @@ t_fim = time.time() + a.timeout
 def objetivo(trial):
     cfg = dict(lr=trial.suggest_float("lr", 3e-5, 5e-4, log=True),
                wd=trial.suggest_float("wd", 1e-5, 1e-1, log=True),
-               epocas=trial.suggest_int("epocas", 6, 30),
+               epocas=trial.suggest_int("epocas", 6, a.epocas_max),
                congelar=trial.suggest_int("congelar", 0, 3), lote=16)
     aucs = []
     for f in range(5):
@@ -76,7 +80,14 @@ except TypeError:
 pruner = optuna.pruners.MedianPruner(n_startup_trials=8, n_warmup_steps=1)
 estudo = optuna.create_study(study_name=a.nome, storage=storage, direction="maximize", sampler=sampler,
                              pruner=pruner, load_if_exists=True)
-estudo.optimize(objetivo, n_trials=a.n_tentativas, timeout=max(1.0, t_fim - time.time()), gc_after_trial=True)
+def copiar(estudo_, trial_):
+    if a.copiar_para:
+        os.makedirs(a.copiar_para, exist_ok=True)
+        shutil.copy(a.estudo, a.copiar_para)
+
+
+estudo.optimize(objetivo, n_trials=a.n_tentativas, timeout=max(1.0, t_fim - time.time()), gc_after_trial=True,
+                callbacks=[copiar])
 
 fim = [t for t in estudo.trials if t.state == optuna.trial.TrialState.COMPLETE]
 print(f"\nconcluidas {len(fim)}, podadas {sum(t.state == optuna.trial.TrialState.PRUNED for t in estudo.trials)}", flush=True)

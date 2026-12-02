@@ -16,7 +16,13 @@ class Dados:
     def __init__(self, cartas, manifesto, mascara="margem", anel_mm=8.0, reduzir=1.0, dev=None):
         import cv2
         self.dev = dev or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.amp = self.dev == "cuda" and torch.cuda.is_bf16_supported()
+        # bf16 so em GPU Ampere ou mais nova (capacidade >= 8); em T4 (Colab gratis) usa fp16 com GradScaler.
+        # Nao usar torch.cuda.is_bf16_supported() sozinho: em T4 ele pode devolver True por emulacao, que e lenta.
+        self.amp, self.amp_dtype = False, torch.bfloat16
+        if self.dev == "cuda":
+            self.amp = True
+            if torch.cuda.get_device_capability()[0] < 8:
+                self.amp_dtype = torch.float16
         C = np.load(cartas)
         self.man = pd.read_csv(manifesto)
         assert (np.array(self.man.lote.tolist()) == C["lote"]).all(), "manifesto fora de ordem"
@@ -89,7 +95,7 @@ def _treino(m):
 def prever(D, m, ids):
     m.eval()
     out = []
-    with torch.no_grad(), torch.autocast(D.dev, dtype=torch.bfloat16, enabled=D.amp):
+    with torch.no_grad(), torch.autocast(D.dev, dtype=D.amp_dtype, enabled=D.amp):
         for b in range(0, len(ids), 16):
             out.append(torch.sigmoid(m(D.batch(ids[b:b + 16], False, None))[:, 0].float()).cpu().numpy())
     return np.concatenate(out) if out else np.array([])
@@ -105,6 +111,11 @@ def treinar(D, tr, cfg, seed, pretreino=True, log=None):
     pos = D.y[tr].mean()
     pw = torch.tensor([(1 - pos) / pos], device=D.dev, dtype=torch.float32)
     lote = int(cfg.get("lote", 16))
+    usar_escala = D.amp and D.amp_dtype == torch.float16
+    try:
+        escala = torch.amp.GradScaler("cuda", enabled=usar_escala)
+    except AttributeError:                                   # torch antigo
+        escala = torch.cuda.amp.GradScaler(enabled=usar_escala)
     for ep in range(int(cfg["epocas"])):
         _treino(m)
         perm = rng.permutation(tr)
@@ -114,12 +125,13 @@ def treinar(D, tr, cfg, seed, pretreino=True, log=None):
             if len(ids) < 2:
                 continue
             yb = torch.tensor(D.y[ids], dtype=torch.float32, device=D.dev)
-            with torch.autocast(D.dev, dtype=torch.bfloat16, enabled=D.amp):
+            with torch.autocast(D.dev, dtype=D.amp_dtype, enabled=D.amp):
                 z = m(D.batch(ids, True, rng))[:, 0].float()
             loss = F.binary_cross_entropy_with_logits(z, yb, pos_weight=pw)
             opt.zero_grad()
-            loss.backward()
-            opt.step()
+            escala.scale(loss).backward()
+            escala.step(opt)
+            escala.update()
             perda += float(loss) * len(ids)
         sch.step()
         if log and (ep in (0, int(cfg["epocas"]) - 1) or ep % 5 == 0):
